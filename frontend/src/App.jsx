@@ -1,69 +1,474 @@
-import React,{useEffect,useMemo,useState,useRef} from 'react';
-import { api,errorMessage,setWorkspaceId } from './api';
-import { LayoutDashboard, ListTodo, CalendarDays, ChartNoAxesCombined, Settings2, Plus, Search, Bell, ChevronDown, LogOut, Sparkles, Check, Clock3, Circle, MoreHorizontal, Trash2, Flag, FolderKanban, PanelLeftClose, Flame, Target, Coffee, Play, Pause, RotateCcw, X, ArrowRight, CheckCircle2, Pencil, AlignLeft, Sun, Moon, Menu, CalendarClock, Layers3, Zap, LockKeyhole, Mail, UserRound, ShieldCheck, Users, WandSparkles, UserPlus } from 'lucide-react';
-const colors=['#8b5cf6','#06b6d4','#f59e0b','#ec4899','#10b981'];
-const phases=['todo','progress','done'];
-const labels={todo:'À faire',progress:'En cours',done:'Terminées'};
-const priorities={low:'Basse',medium:'Normale',high:'Haute',urgent:'Urgente'};
-const d=(value)=>value?new Date(value):null;
-const displayDate=(value)=>value?new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short'}).format(d(value)):'Sans échéance';
-const dateInput=(value)=>value?value.slice(0,16).replace(' ','T'):'';
-const isLate=(task)=>task.status!=='done'&&task.due_at&&new Date(task.due_at)<new Date();
-const initial={title:'',description:'',priority:'medium',status:'todo',project_id:'',due_at:'',estimate_minutes:''};
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, errorMessage, setWorkspaceId } from './api';
+import {
+  LayoutDashboard, ListTodo, CalendarDays, ChartNoAxesCombined, Plus, Search, ChevronDown, LogOut, Check, Clock3, Trash2,
+  Flame, Play, Pause, RotateCcw, X, Pencil, Sun, Moon, Menu, CalendarClock, LockKeyhole, Mail, UserRound, Users, WandSparkles,
+  UserPlus, CreditCard, ExternalLink, CircleDot,
+} from 'lucide-react';
 
-function Auth({onAuth}){
- const [tab,setTab]=useState('login'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[form,setForm]=useState({name:'',email:'',password:'',password_confirmation:''});
- async function submit(e){e.preventDefault();setBusy(true);setError('');try{await api.get('/sanctum/csrf-cookie');const {data}=await api.post('/'+tab,form);onAuth(data.user);}catch(err){setError(errorMessage(err));}finally{setBusy(false)}}
- return <div className="auth-page"><div className="auth-art"><div className="brand"><span className="brand-mark"><Sparkles size={23}/></span><span>nova<span className="brand-highlight">task</span><span className="brand-dot">.</span></span></div><div className="auth-pitch"><div className="eyebrow"><span className="live-dot"/> VOTRE NOUVEL ESPACE DE PRODUCTIVITÉ</div><h1>Faites place<br/>à votre <em>meilleure</em><br/>version.</h1><p>Moins de distractions. Plus de clarté. Une journée maîtrisée, une tâche à la fois.</p><div className="auth-preview"><div className="glass-line"><span>✦</span> Votre journée sous contrôle <span className="preview-tag">LIVE</span></div><div className="mini-progress"><span style={{width:'72%'}}/></div><div className="preview-footer"><span>Progression quotidienne</span><b>72%</b></div></div></div><div className="auth-foot">CONÇU POUR CEUX QUI VISENT PLUS HAUT ✨</div></div><div className="auth-panel"><div className="auth-form"><div className="top-auth-icon"><LockKeyhole size={24}/></div><h2>{tab==='login'?'Heureux de vous revoir 👋':'Créez votre espace ✨'}</h2><p>{tab==='login'?'Connectez-vous pour retrouver votre rythme.':'Votre prochaine grande journée commence ici.'}</p><div className="auth-tabs"><button className={tab==='login'?'active':''} onClick={()=>{setTab('login');setError('')}}>Connexion</button><button className={tab==='register'?'active':''} onClick={()=>{setTab('register');setError('')}}>Inscription</button></div><form onSubmit={submit}>{tab==='register'&&<label>Nom complet<div className="input-ico"><UserRound size={17}/><input required maxLength={100} placeholder="Votre nom" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></div></label>}<label>Adresse e-mail<div className="input-ico"><Mail size={17}/><input type="email" required autoComplete="email" placeholder="vous@exemple.com" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></div></label><label>Mot de passe<div className="input-ico"><LockKeyhole size={17}/><input type="password" required minLength={tab==='register'?10:1} autoComplete={tab==='register'?'new-password':'current-password'} placeholder="Votre mot de passe" value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/></div></label>{tab==='register'&&<label>Confirmer le mot de passe<div className="input-ico"><LockKeyhole size={17}/><input type="password" required minLength={10} placeholder="Confirmez le mot de passe" value={form.password_confirmation} onChange={e=>setForm({...form,password_confirmation:e.target.value})}/></div></label>}{error&&<div className="error-box">{error}</div>}<button className="primary full" disabled={busy} type="submit">{busy?'Chargement...':tab==='login'?'Se connecter':'Créer mon compte'} <ArrowRight size={18}/></button></form><div className="safe-note"><ShieldCheck size={16}/> Vos données sont privées et protégées.</div></div></div></div>;
+const colors = ['#7C5CFC', '#0EA5B7', '#E8A317', '#E5487D', '#22A06B'];
+const phases = ['todo', 'progress', 'done'];
+const labels = { todo: 'À faire', progress: 'En cours', done: 'Terminées' };
+const priorities = { low: 'Basse', medium: 'Normale', high: 'Haute', urgent: 'Urgente' };
+const roles = { owner: 'Propriétaire', admin: 'Administrateur', member: 'Membre', viewer: 'Lecteur' };
+const titles = { dashboard: 'Vue d’ensemble', tasks: 'Mes tâches', today: 'Aujourd’hui', analytics: 'Statistiques', billing: 'Abonnement' };
+const asDate = (v) => (v ? new Date(v) : null);
+const displayDate = (v) => (v ? new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }).format(asDate(v)) : 'Sans échéance');
+const dateInput = (v) => (v ? v.slice(0, 16).replace(' ', 'T') : '');
+const isLate = (t) => t.status !== 'done' && t.due_at && new Date(t.due_at) < new Date();
+const euros = (cents, cur = 'eur') => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: cur.toUpperCase() }).format(cents / 100);
+const isUpgrade = (e) => e?.response?.status === 402;
+const initial = { title: '', description: '', priority: 'medium', status: 'todo', project_id: '', due_at: '', estimate_minutes: '' };
+
+/* ---------- Thème ---------- */
+const THEME_KEY = 'novatask-theme';
+function startTheme() {
+  try { const s = localStorage.getItem(THEME_KEY); if (s === 'light' || s === 'dark') return s; } catch { /* ignoré */ }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
-function Modal({children,onClose}){useEffect(()=>{const fn=(e)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn)},[onClose]);return <div className="modal-shade" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><div className="modal-card" role="dialog" aria-modal="true">{children}</div></div>}
-function TaskEditor({task,projects,onClose,onSave}){const [form,setForm]=useState(task?.id?{...task,project_id:task.project_id??'',due_at:dateInput(task.due_at),estimate_minutes:task.estimate_minutes??''}:{...initial,...(task||{})});const [busy,setBusy]=useState(false);return <Modal onClose={onClose}><div className="modal-head"><div><div className="eyebrow">ORGANISEZ VOTRE SUCCÈS</div><h2>{task?.id?'Modifier la tâche':'Nouvelle tâche'}</h2></div><button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={19}/></button></div><form onSubmit={async e=>{e.preventDefault();setBusy(true);try{await onSave({...form,project_id:form.project_id||null,due_at:form.due_at||null,estimate_minutes:form.estimate_minutes||null});onClose()}finally{setBusy(false)}}} className="task-form"><label>Titre de la tâche <span>*</span><input required maxLength={200} autoFocus placeholder="Ex. Finaliser la présentation client" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></label><label>Description<textarea rows="3" maxLength="5000" placeholder="Quelques détails pour ne rien oublier..." value={form.description||''} onChange={e=>setForm({...form,description:e.target.value})}/></label><div className="form-grid"><label>Projet<select value={form.project_id} onChange={e=>setForm({...form,project_id:e.target.value})}><option value="">Sans projet</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Priorité<select value={form.priority} onChange={e=>setForm({...form,priority:e.target.value})}>{Object.entries(priorities).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>Statut<select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{phases.map(s=><option value={s} key={s}>{labels[s]}</option>)}</select></label><label>Échéance<input type="datetime-local" value={form.due_at} onChange={e=>setForm({...form,due_at:e.target.value})}/></label></div><label>Durée estimée (minutes)<input type="number" min="1" max="100000" placeholder="Ex. 45" value={form.estimate_minutes} onChange={e=>setForm({...form,estimate_minutes:e.target.value})}/></label><div className="modal-actions"><button type="button" className="subtle-btn" onClick={onClose}>Annuler</button><button type="submit" className="primary" disabled={busy}>{busy?'Enregistrement...':task?.id?'Enregistrer les modifications':'Créer la tâche'} <ArrowRight size={16}/></button></div></form></Modal>}
-function TaskCard({task,onEdit,onDelete,onStatus,onSubtask,onFocus}){const [expanded,setExpanded]=useState(false),[subTitle,setSubTitle]=useState('');const total=task.subtasks?.length||0,completed=task.subtasks?.filter(s=>s.is_done).length||0;return <div className={'task-card '+(task.status==='done'?'task-done':'')} draggable onDragStart={e=>{e.dataTransfer.setData('text/task-id',String(task.id));e.dataTransfer.effectAllowed='move'}}><div className="task-card-top"><span className={'priority priority-'+task.priority}><span/> {priorities[task.priority]}</span><div className="task-actions"><button title="Démarrer une session focus" onClick={()=>onFocus(task)}><Play size={14}/></button><button title="Modifier" onClick={()=>onEdit(task)}><Pencil size={14}/></button><button title="Supprimer" onClick={()=>onDelete(task)}><Trash2 size={14}/></button></div></div><h3 onClick={()=>setExpanded(v=>!v)}>{task.title}</h3>{task.description&&<p className="task-desc">{task.description}</p>}<div className="task-chips">{task.project&&<span className="project-chip"><span style={{background:task.project.color}}/>{task.project.name}</span>}{task.estimate_minutes&&<span><Clock3 size={12}/>{task.estimate_minutes} min</span>}{task.focus_minutes>0&&<span><Flame size={12}/>{task.focus_minutes} min focus</span>}</div>{total>0&&<div className="sub-progress"><div className="sub-progress-track"><span style={{width:`${completed/total*100}%`}}/></div><small>{completed}/{total} sous-tâches</small></div>}<div className="task-card-bottom"><span className={'due '+(isLate(task)?'late':'')}><CalendarClock size={14}/>{displayDate(task.due_at)}</span><button className="tiny-btn" onClick={()=>setExpanded(v=>!v)}>{expanded?'Masquer':'Détails'} <ChevronDown className={expanded?'turn':''} size={14}/></button></div>{expanded&&<div className="subtasks-area"><p>Sous-tâches</p>{task.subtasks?.map(sub=><label className="sub-item" key={sub.id}><input type="checkbox" checked={sub.is_done} onChange={()=>onSubtask('toggle',task,sub)}/><span className={sub.is_done?'strike':''}>{sub.title}</span><button onClick={()=>onSubtask('delete',task,sub)}><X size={12}/></button></label>)}<form className="sub-add" onSubmit={e=>{e.preventDefault();if(subTitle.trim()){onSubtask('add',task,{title:subTitle.trim()});setSubTitle('')}}}><input maxLength={200} placeholder="Ajouter une étape..." value={subTitle} onChange={e=>setSubTitle(e.target.value)}/><button aria-label="Ajouter"><Plus size={16}/></button></form><div className="status-pills">{phases.map(s=><button key={s} className={task.status===s?'selected':''} onClick={()=>onStatus(task,s)}>{labels[s]}</button>)}</div></div>}</div>}
-function Focus({task,onClose,onComplete}){
- const [mins,setMins]=useState(25),[left,setLeft]=useState(25*60),[running,setRunning]=useState(false),[busy,setBusy]=useState(false),[session,setSession]=useState(null),[error,setError]=useState('');
- const deadline=useRef(null);
- useEffect(()=>{if(!running)return;const tick=()=>setLeft(Math.max(0,Math.ceil((deadline.current-Date.now())/1000)));tick();const t=setInterval(tick,500);return()=>clearInterval(t)},[running]);
- useEffect(()=>{if(left!==0||!running||!session)return;setRunning(false);setBusy(true);api.post(`/api/tasks/${task.id}/focus/${session}/finish`).then(r=>onComplete(task,r.data.credited_minutes)).catch(e=>setError(errorMessage(e))).finally(()=>setBusy(false));},[left,running,session,task,onComplete]);
- const start=async()=>{if(session){deadline.current=Date.now()+left*1000;setRunning(true);return;}setBusy(true);setError('');try{const r=await api.post(`/api/tasks/${task.id}/focus/start`);setSession(r.data.id);deadline.current=Date.now()+left*1000;setRunning(true)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}};
- const time=`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`;
- return <Modal onClose={onClose}><div className="modal-head"><div><div className="eyebrow">DEEP WORK MODE</div><h2>Place à la concentration</h2></div><button className="icon-btn" onClick={onClose}><X size={19}/></button></div><div className="focus-center"><div className="focus-ring" style={{background:`conic-gradient(#8b5cf6 ${(1-left/(mins*60))*100}%,#252941 0)`}}><div className="focus-inside"><span>RESTEZ CONCENTRÉ</span><strong>{time}</strong><small>{task.title}</small></div></div><div className="focus-options">{[15,25,45].map(v=><button className={v===mins?'active':''} key={v} disabled={!!session} onClick={()=>{setMins(v);setLeft(v*60)}}>{v} min</button>)}</div><div className="focus-controls"><button className="subtle-btn" disabled={!!session} onClick={()=>setLeft(mins*60)}><RotateCcw size={17}/> Réinitialiser</button><button className="primary" disabled={busy} onClick={()=>{if(running){setLeft(Math.max(0,Math.ceil((deadline.current-Date.now())/1000)));setRunning(false)}else start()}}>{running?<Pause size={18}/>:<Play size={18}/>} {running?'Pause':'Commencer'}</button></div>{error&&<p className="alert-error">{error}</p>}<small className="focus-notice">Le serveur mesure le temps écoulé depuis le démarrage. Une pause à l'écran ne suspend pas la session serveur. Le crédit est plafonné à 180 minutes.</small></div></Modal>
+function useTheme() {
+  const [theme, setTheme] = useState(startTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0F1013' : '#F7F8FA');
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* ignoré */ }
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))];
 }
-function TeamModal({workspace,onClose,onUpdated}){
- const [name,setName]=useState(''),[email,setEmail]=useState(''),[role,setRole]=useState('member'),[members,setMembers]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const refresh=()=>workspace&&api.get(`/api/workspaces/${workspace.id}/members`).then(r=>setMembers(r.data)).catch(e=>setError(errorMessage(e)));
- useEffect(refresh,[workspace?.id]);
- const create=async(e)=>{e.preventDefault();setBusy(true);setError('');try{await api.post('/api/workspaces',{name});onUpdated();onClose()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}};
- const invite=async(e)=>{e.preventDefault();setBusy(true);setError('');try{await api.post(`/api/workspaces/${workspace.id}/members`,{email,role});setEmail('');refresh()}catch(e){setError(errorMessage(e))}finally{setBusy(false)}};
- const canManage=['owner','admin'].includes(workspace?.role);
- return <Modal onClose={onClose}><div className="modal-head"><div><div className="eyebrow">COLLABORATION NOVATASK</div><h2>{workspace?`Équipe · ${workspace.name}`:'Créer un espace d’équipe'}</h2></div><button className="icon-btn" onClick={onClose}><X size={18}/></button></div><div className="team-content">{!workspace?<form className="task-form" onSubmit={create}><label>Nom de l’équipe<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Studio Créatif"/></label><button className="primary" disabled={busy}>Créer mon équipe</button></form>:<><div className="member-list">{members.map(m=><div className="member-row" key={m.id}><div className="avatar small">{m.name[0]}</div><div><strong>{m.name}</strong><small>{m.email}</small></div><span className="member-role">{m.role}</span>{canManage&&m.role!=='owner'&&<button className="icon-btn" title="Retirer ce membre" onClick={async()=>{try{await api.delete(`/api/workspaces/${workspace.id}/members/${m.id}`);refresh()}catch(e){setError(errorMessage(e))}}}><X size={14}/></button>}</div>)}</div>{canManage&&<form onSubmit={invite} className="task-form"><label>Ajouter un utilisateur déjà inscrit<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="collegue@exemple.fr"/></label><label>Permission<select value={role} onChange={e=>setRole(e.target.value)}><option value="member">Membre · modifier les tâches</option><option value="viewer">Lecteur · consulter uniquement</option><option value="admin">Administrateur · gérer les membres</option></select></label><button className="primary" disabled={busy}><UserPlus size={16}/> Ajouter le membre</button></form>}</>}{error&&<p className="alert-error">{error}</p>}</div></Modal>
-}
-function AiModal({onClose,onAdd,readonly}){
- const [goal,setGoal]=useState(''),[context,setContext]=useState(''),[suggestions,setSuggestions]=useState([]),[busy,setBusy]=useState(false),[adding,setAdding]=useState(false),[error,setError]=useState('');
- const plan=async(e)=>{e.preventDefault();setBusy(true);setError('');setSuggestions([]);try{const r=await api.post('/api/ai/plan',{goal,context,count:5});setSuggestions(r.data.tasks)}catch(e){setError(errorMessage(e))}finally{setBusy(false)}};
- const add=async()=>{setAdding(true);setError('');try{for(const t of suggestions)await onAdd(t);onClose()}catch(e){setError(errorMessage(e))}finally{setAdding(false)}};
- return <Modal onClose={onClose}><div className="modal-head"><div><div className="eyebrow">NOVA AI · PLANIFICATION</div><h2>Transformez un objectif en actions</h2></div><button className="icon-btn" onClick={onClose}><X size={18}/></button></div><div className="ai-content"><p className="muted-copy">Décrivez votre objectif. L’IA propose un plan modifiable, que vous validez avant création. Ne transmettez pas de données confidentielles.</p><form onSubmit={plan} className="task-form"><label>Objectif à organiser<textarea required minLength={8} maxLength={1200} rows={3} placeholder="Ex. Préparer la soutenance de mon projet avant vendredi" value={goal} onChange={e=>setGoal(e.target.value)}/></label><label>Contexte (facultatif)<textarea maxLength={1000} rows={2} placeholder="Temps disponible, contraintes..." value={context} onChange={e=>setContext(e.target.value)}/></label><button disabled={busy} className="primary"><WandSparkles size={16}/> {busy?'Génération...':'Générer un plan'}</button></form>{error&&<p className="alert-error">{error}</p>}{suggestions.length>0&&<><div className="suggestion-list">{suggestions.map((t,i)=><div className="suggestion-card" key={i}><b>{i+1}. {t.title}</b><small>{t.description}</small><span>{priorities[t.priority]} · {t.estimate_minutes} min</span></div>)}</div>{!readonly&&<button className="primary" disabled={adding} onClick={add}>{adding?'Ajout...':`Ajouter les ${suggestions.length} tâches`}</button>}{readonly&&<small>Votre rôle lecteur ne permet pas d’ajouter des tâches.</small>}</>}</div></Modal>
+function ThemeButton({ theme, toggle }) {
+  const dark = theme === 'dark';
+  return <button className="icon-btn bordered" onClick={toggle} aria-label={dark ? 'Passer en mode clair' : 'Passer en mode sombre'} title={dark ? 'Mode clair' : 'Mode sombre'}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>;
 }
 
-function App(){const [workspaces,setWorkspaces]=useState([]),[workspaceId,setSpace]=useState(null),[teamModal,setTeamModal]=useState(false),[aiModal,setAiModal]=useState(false),[user,setUser]=useState(undefined),[tasks,setTasks]=useState([]),[projects,setProjects]=useState([]),[stats,setStats]=useState(null),[loading,setLoading]=useState(true),[tab,setTab]=useState('dashboard'),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[editor,setEditor]=useState(null),[focus,setFocus]=useState(null),[newProject,setNewProject]=useState(false),[projectName,setProjectName]=useState(''),[projectColor,setProjectColor]=useState(colors[0]),[toast,setToast]=useState(''),[sidebarOpen,setSidebarOpen]=useState(false),[theme,setTheme]=useState('dark');
- const notify=(msg)=>{setToast(msg);window.setTimeout(()=>setToast(''),3800)};
- const fail=(error)=>notify('⚠ '+errorMessage(error));
- const load=async()=>{try{const [a,b,c]=await Promise.all([api.get('/api/tasks?limit=100'),api.get('/api/projects'),api.get('/api/stats')]);setTasks(a.data.data);setProjects(b.data);setStats(c.data)}catch(e){fail(e)}finally{setLoading(false)}};
- useEffect(()=>{api.get('/api/me').then(r=>setUser(r.data.user)).catch(()=>setUser(null))},[]);
- useEffect(()=>{if(user){api.get('/api/workspaces').then(r=>setWorkspaces(r.data)).catch(fail)}},[user]);
-  useEffect(()=>{setWorkspaceId(workspaceId);setFilter('all');setTasks([]);setProjects([]);setStats(null);if(user)load()},[user,workspaceId]);
-  const chosen=workspaces.find(w=>w.id===Number(workspaceId));const readonly=chosen?.role==='viewer';
-  const reloadWorkspaces=()=>api.get('/api/workspaces').then(r=>setWorkspaces(r.data)).catch(fail);
- const visible=useMemo(()=>tasks.filter(t=>{if(filter==='today'&&(!t.due_at||new Date(t.due_at).toDateString()!==new Date().toDateString()))return false;if(filter==='upcoming'&&(!t.due_at||new Date(t.due_at)<new Date()))return false;if(filter.startsWith('project:')&&String(t.project_id)!==filter.split(':')[1])return false;return `${t.title} ${t.description||''}`.toLowerCase().includes(search.toLowerCase())}),[tasks,search,filter]);
- const complete=async(task,status)=>{try{await api.patch('/api/tasks/'+task.id,{status});await load();notify(status==='done'?'Bravo ! Une tâche accomplie ✨':'Statut mis à jour')}catch(e){fail(e)}};
- const save=async(data)=>{try{if(editor?.id)await api.patch('/api/tasks/'+editor.id,data);else await api.post('/api/tasks',data);await load();notify('Tâche enregistrée avec succès ✨')}catch(e){fail(e);throw e}};
- const remove=async(task)=>{if(!window.confirm(`Supprimer « ${task.title} » ?`))return;try{await api.delete('/api/tasks/'+task.id);await load();notify('Tâche supprimée')}catch(e){fail(e)}};
- const subtask=async(action,task,sub)=>{try{if(action==='add')await api.post(`/api/tasks/${task.id}/subtasks`,sub);else if(action==='toggle')await api.patch(`/api/tasks/${task.id}/subtasks/${sub.id}`,{is_done:!sub.is_done});else await api.delete(`/api/tasks/${task.id}/subtasks/${sub.id}`);await load()}catch(e){fail(e)}};
- const addProject=async(e)=>{e.preventDefault();try{await api.post('/api/projects',{name:projectName,color:projectColor});setProjectName('');setNewProject(false);await load();notify('Projet créé avec succès')}catch(e){fail(e)}};
- const logout=async()=>{try{await api.post('/logout');setWorkspaceId(null);setSpace(null);setUser(null);setTasks([])}catch(e){fail(e)}};
- const drop=(e,status)=>{e.preventDefault();const id=e.dataTransfer.getData('text/task-id');const t=tasks.find(t=>String(t.id)===id);if(t&&t.status!==status)complete(t,status)};
- if(user===undefined)return <div className="boot"><Sparkles size={32}/> Initialisation de votre espace...</div>;
- if(!user)return <Auth onAuth={u=>{setUser(u);setLoading(true)}}/>;
- const percentage=stats?.total?Math.round(stats.done/stats.total*100):0;
- return <div className={'app-shell theme-'+theme}><aside className={'sidebar '+(sidebarOpen?'sidebar-open':'')}><div className="brand"><span className="brand-mark"><Sparkles size={22}/></span><span>nova<span className="brand-highlight">task</span><span className="brand-dot">.</span></span></div><div className="workspace-switch"><div className="avatar">{chosen?.name?.[0]?.toUpperCase()||user.name.slice(0,1).toUpperCase()}</div><div className="workspace-choice"><strong>{chosen?.name||'Mon espace'}</strong><select aria-label="Changer d’espace" value={workspaceId||''} onChange={e=>setSpace(e.target.value?Number(e.target.value):null)}><option value="">Personnel</option>{workspaces.map(w=><option key={w.id} value={w.id}>{w.name} · {w.role}</option>)}</select></div><button className="icon-btn" title="Gérer les membres" onClick={()=>setTeamModal(true)}><Users size={17}/></button></div><div className="menu-group"><div className="menu-label">ESPACE DE TRAVAIL</div>{[[LayoutDashboard,'dashboard','Vue d’ensemble'],[ListTodo,'tasks','Mes tâches'],[CalendarDays,'today','Aujourd’hui'],[ChartNoAxesCombined,'analytics','Statistiques']].map(([Icon,key,label])=><button key={key} className={'side-link '+(tab===key?'active':'')} onClick={()=>{setTab(key);setSidebarOpen(false);setFilter(key==='today'?'today':'all')}}><Icon size={19}/><span>{label}</span>{key==='tasks'&&<span className="nav-count">{stats?.total||0}</span>}</button>)}</div><div className="menu-group"><div className="menu-label">NOVA 2.0</div><button className="side-link" onClick={()=>setAiModal(true)}><WandSparkles size={19}/><span>Assistant IA</span></button><button className="side-link" onClick={()=>setTeamModal(true)}><Users size={19}/><span>Espaces d'équipe</span></button></div><div className="menu-group project-menu"><div className="menu-label between">MES PROJETS <button aria-label="Créer un projet" disabled={readonly} onClick={()=>setNewProject(true)}><Plus size={16}/></button></div>{projects.map(p=><button key={p.id} className={'side-link '+(filter==='project:'+p.id?'active':'')} onClick={()=>{setFilter('project:'+p.id);setTab('tasks');setSidebarOpen(false)}}><span className="project-dot" style={{background:p.color}}/><span>{p.name}</span><span className="nav-count">{tasks.filter(t=>t.project_id===p.id).length}</span></button>)}{projects.length===0&&<span className="empty-project">Ajoutez votre premier projet.</span>}</div><div className="sidebar-bottom"><div className="side-focus"><span className="focus-emoji">⚡</span><strong>Mode concentration</strong><p>Une tâche à la fois. Plus d’impact.</p><button onClick={()=>{const t=tasks.find(t=>t.status!=='done');if(t)setFocus(t);else notify('Créez une tâche pour lancer le focus.')}}>Lancer un focus <ArrowRight size={14}/></button></div><button className="side-link signout" onClick={logout}><LogOut size={18}/> Se déconnecter</button></div></aside><div className="main-area"><header className="topbar"><button className="mobile-menu icon-btn" onClick={()=>setSidebarOpen(v=>!v)}><Menu size={22}/></button><div className="breadcrumbs">Workspace <span>/</span> <b>{tab==='dashboard'?'Vue d’ensemble':tab==='tasks'?'Mes tâches':tab==='today'?'Aujourd’hui':'Statistiques'}</b></div><div className="topbar-tools"><div className="search-wrap"><Search size={17}/><input aria-label="Rechercher une tâche" placeholder="Rechercher une tâche..." value={search} onChange={e=>setSearch(e.target.value)}/><kbd>⌕</kbd></div><button className="icon-btn desktop-only" title="Changer le thème" onClick={()=>setTheme(t=>t==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={19}/>:<Moon size={19}/>}</button><div className="divider-v"/><div className="avatar small">{user.name.slice(0,1).toUpperCase()}</div></div></header><main className="content">{loading?<div className="loader"><Sparkles/> Chargement des tâches...</div>:<><section className="hero"><div className="hero-copy"><div className="hero-badge"><Sparkles size={13}/> VOTRE ESPACE DE PRODUCTIVITÉ</div><h1>{tab==='analytics'?'Votre progression, en chiffres.':tab==='today'?'Une belle journée commence ici.':tab==='tasks'?'Organisez chaque idée.':'Bonjour, '+user.name.split(' ')[0]+' 👋'}</h1><p>{tab==='analytics'?'Chaque petite victoire est un pas vers vos ambitions.':tab==='today'?'Concentrez-vous sur ce qui compte vraiment aujourd’hui.':'Transformez vos projets en réussites, une tâche à la fois.'}</p><button className="hero-btn" disabled={readonly} onClick={()=>setEditor(true)}><Plus size={18}/> Nouvelle tâche</button></div><div className="hero-visual" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orb-center"><Target size={57} strokeWidth={1.4}/></div><div className="floating-check"><Check size={23}/></div><div className="floating-spark"><Sparkles size={24}/></div></div></section><div className="section-top"><div><div className="section-kicker">VUE D’ENSEMBLE</div><h2>Votre tableau de bord <span>✦</span></h2></div><span className="date-label"><CalendarDays size={15}/> {new Intl.DateTimeFormat('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date())}</span></div><div className="stat-grid"><div className="stat-card"><div className="stat-icon purple"><Layers3 size={21}/></div><div><p>Total des tâches</p><strong>{stats?.total||0}</strong></div><span className="stat-detail">Toutes vos tâches</span></div><div className="stat-card"><div className="stat-icon blue"><Clock3 size={21}/></div><div><p>En cours</p><strong>{stats?.progress||0}</strong></div><span className="stat-detail">À poursuivre</span></div><div className="stat-card"><div className="stat-icon green"><CheckCircle2 size={21}/></div><div><p>Terminées</p><strong>{stats?.done||0}</strong></div><span className="stat-detail">{percentage}% du total</span></div><div className="stat-card"><div className="stat-icon orange"><Flame size={21}/></div><div><p>Temps de focus</p><strong>{Math.floor((stats?.focus_minutes||0)/60)}<small>h</small> {(stats?.focus_minutes||0)%60}<small>m</small></strong></div><span className="stat-detail">Sessions validées</span></div></div><div className="insight-row"><div className="progress-panel"><div className="panel-heading"><div><div className="section-kicker">VOTRE RYTHME</div><h3>Progression globale</h3></div><span className="pill-light"><Zap size={13}/> Continuez !</span></div><div className="progress-inner"><div className="progress-circle" style={{background:`conic-gradient(#8b5cf6 ${percentage}%,var(--progress-rest) 0)`}}><div><strong>{percentage}%</strong><span>Accompli</span></div></div><div className="progress-description"><strong>Chaque tâche vous rapproche de vos objectifs.</strong><p>Vous avez terminé <b>{stats?.done||0}</b> tâche{stats?.done===1?'':'s'} sur <b>{stats?.total||0}</b>. Gardez cet élan !</p><div className="legend"><span><i className="legend-purple"/> Terminées</span><span><i className="legend-muted"/> Restantes</span></div></div></div></div><div className="quick-panel"><div className="panel-heading"><div><div className="section-kicker">EN UN COUP D’ŒIL</div><h3>Votre semaine</h3></div><div className="quick-icon"><Target size={22}/></div></div><div className="weekly-big">{stats?.completed_week||0} <small>tâches terminées en 7 jours</small></div><div className="quick-divider"/><div className="quick-metric"><span>À faire</span><b>{stats?.todo||0}</b></div><div className="quick-metric"><span>En retard</span><b className="red">{stats?.overdue||0}</b></div></div></div><div className="task-section"><div className="section-top tasks-heading"><div><div className="section-kicker">ORGANISATION INTELLIGENTE</div><h2>{tab==='today'?'Les tâches du jour':filter.startsWith('project:')?'Tâches du projet':'Vos tâches'} <span>✦</span></h2><p>Glissez-déposez vos tâches pour changer leur statut.</p></div><div className="task-toolbar"><select aria-label="Filtrer les tâches" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Toutes les tâches</option><option value="today">Aujourd’hui</option><option value="upcoming">À venir</option>{projects.map(p=><option value={'project:'+p.id} key={p.id}>{p.name}</option>)}</select><button className="primary small-btn" disabled={readonly} onClick={()=>setEditor(true)}><Plus size={16}/> Ajouter</button></div></div><div className="board">{phases.map((s,i)=><section className="board-column" key={s} onDragOver={e=>e.preventDefault()} onDrop={e=>drop(e,s)}><div className="board-head"><div className="board-title"><span className={'stage-dot stage-'+s}/><h3>{labels[s]}</h3><span className="board-count">{visible.filter(t=>t.status===s).length}</span></div><button className="icon-btn" disabled={readonly} aria-label={'Ajouter une tâche '+labels[s]} onClick={()=>setEditor({status:s})}><Plus size={18}/></button></div><div className="board-tasks">{visible.filter(t=>t.status===s).map(t=><TaskCard key={t.id} task={t} onEdit={readonly?()=>notify('Espace en lecture seule'):setEditor} onDelete={readonly?()=>notify('Espace en lecture seule'):remove} onStatus={readonly?()=>notify('Espace en lecture seule'):complete} onSubtask={readonly?()=>notify('Espace en lecture seule'):subtask} onFocus={readonly?()=>notify('Espace en lecture seule'):setFocus}/>)}{!visible.some(t=>t.status===s)&&<div className="column-empty"><Circle size={22}/><p>Votre espace est prêt.</p><small>Déposez une tâche ici.</small></div>}<button className="add-column" disabled={readonly} onClick={()=>setEditor({status:s})}><Plus size={17}/> Ajouter une tâche</button></div></section>)}</div></div></>}</main></div>{teamModal&&<TeamModal workspace={chosen} onClose={()=>setTeamModal(false)} onUpdated={reloadWorkspaces}/>} {aiModal&&<AiModal readonly={readonly} onClose={()=>setAiModal(false)} onAdd={async t=>{await api.post('/api/tasks',t);await load();notify('Plan ajouté avec succès')}}/>} {editor&&<TaskEditor task={editor===true?null:editor} projects={projects} onClose={()=>setEditor(null)} onSave={save}/>} {focus&&<Focus task={focus} onClose={()=>setFocus(null)} onComplete={async(task,minutes)=>{try{/* credited by server */await load();notify('Session terminée ! Bravo pour votre concentration 🎉')}catch(e){fail(e)}}}/>} {newProject&&<Modal onClose={()=>setNewProject(false)}><div className="modal-head"><h2>Nouveau projet</h2><button className="icon-btn" onClick={()=>setNewProject(false)}><X size={18}/></button></div><form onSubmit={addProject} className="task-form"><label>Nom du projet<input required maxLength={100} autoFocus placeholder="Ex. Projet personnel" value={projectName} onChange={e=>setProjectName(e.target.value)}/></label><label>Couleur</label><div className="color-options">{colors.map(c=><button type="button" key={c} aria-label={'Couleur '+c} className={projectColor===c?'selected':''} style={{background:c}} onClick={()=>setProjectColor(c)}>{projectColor===c&&<Check size={18}/>}</button>)}</div><div className="modal-actions"><button className="subtle-btn" type="button" onClick={()=>setNewProject(false)}>Annuler</button><button type="submit" className="primary">Créer le projet</button></div></form></Modal>}{toast&&<div className="toast" role="status">{toast}</div>}</div>
+/* ---------- Anneau (élément marquant de NovaTask) ---------- */
+function Ring({ value, size = 168, stroke = 10, children }) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, v = Math.max(0, Math.min(1, value || 0));
+  return (
+    <div className="ring" style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} className="ring-rest" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} className="ring-value" strokeWidth={stroke} strokeDasharray={c} strokeDashoffset={c * (1 - v)} />
+      </svg>
+      <div className="ring-inside">{children}</div>
+    </div>
+  );
+}
+
+/* ---------- Connexion / inscription ---------- */
+function Auth({ onAuth, theme, toggle }) {
+  const [tab, setTab] = useState('login'), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [form, setForm] = useState({ name: '', email: '', password: '', password_confirmation: '' });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setError('');
+    try { await api.get('/sanctum/csrf-cookie'); const { data } = await api.post('/' + tab, form); onAuth(data.user); }
+    catch (err) { setError(errorMessage(err)); }
+    finally { setBusy(false); }
+  }
+  const login = tab === 'login';
+  return (
+    <div className="login-scene">
+      <div className="theme-corner"><ThemeButton theme={theme} toggle={toggle} /></div>
+      <section className="login-story">
+        <div className="brand-login"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</div>
+        <div className="story-content">
+          <h1>Une tâche à la fois, jusqu’au bout.</h1>
+          <p>Organisez vos tâches en tableau, lancez une session de concentration de 25 minutes et suivez le temps réellement passé sur chaque tâche.</p>
+          <div className="auth-ring" aria-hidden="true"><Ring value={0.62} size={148}><strong>15:24</strong><small>Session focus</small></Ring></div>
+        </div>
+        <div className="login-foot">Plan gratuit pour vos tâches personnelles. Plan Pro pour l’assistant IA et les équipes.</div>
+      </section>
+      <section className="login-panel">
+        <div className="login-panel-inner">
+          <div className="mobile-brand"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</div>
+          <div className="segmented" role="tablist">
+            <button role="tab" aria-selected={login} className={login ? 'active' : ''} onClick={() => { setTab('login'); setError(''); }}>Connexion</button>
+            <button role="tab" aria-selected={!login} className={!login ? 'active' : ''} onClick={() => { setTab('register'); setError(''); }}>Inscription</button>
+          </div>
+          <h2>{login ? 'Se connecter' : 'Créer un compte'}</h2>
+          <p>{login ? 'Retrouvez vos tâches là où vous les avez laissées.' : 'Gratuit, sans carte bancaire.'}</p>
+          {error && <div className="login-error" role="alert">{error}</div>}
+          <form onSubmit={submit}>
+            {!login && <label className="field"><span>Nom complet</span><div className="input-icon"><UserRound size={16} /><input required maxLength={100} value={form.name} onChange={set('name')} autoComplete="name" /></div></label>}
+            <label className="field"><span>Adresse e-mail</span><div className="input-icon"><Mail size={16} /><input type="email" required autoComplete="email" placeholder="vous@exemple.com" value={form.email} onChange={set('email')} /></div></label>
+            <label className="field"><span>Mot de passe{!login && ' (10 caractères, une majuscule, un chiffre)'}</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={login ? 1 : 10} autoComplete={login ? 'current-password' : 'new-password'} value={form.password} onChange={set('password')} /></div></label>
+            {!login && <label className="field"><span>Confirmer le mot de passe</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={10} autoComplete="new-password" value={form.password_confirmation} onChange={set('password_confirmation')} /></div></label>}
+            <button className="btn btn-primary login-submit" disabled={busy} type="submit">{busy ? 'Un instant…' : login ? 'Se connecter' : 'Créer mon compte'}</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ---------- Fenêtres ---------- */
+function Modal({ title, children, onClose, wide }) {
+  useEffect(() => { const fn = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', fn); return () => window.removeEventListener('keydown', fn); }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={'modal' + (wide ? ' modal-wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={18} /></button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+function ProError({ error, onUpgrade }) {
+  if (!error) return null;
+  return <div className="notice error"><span>{error.text}</span>{error.upgrade && <button className="btn btn-small btn-primary" onClick={onUpgrade}>Voir le plan Pro</button>}</div>;
+}
+const toError = (e) => ({ text: errorMessage(e), upgrade: isUpgrade(e) });
+
+function TaskEditor({ task, projects, onClose, onSave }) {
+  const [form, setForm] = useState(task?.id ? { ...task, project_id: task.project_id ?? '', due_at: dateInput(task.due_at), estimate_minutes: task.estimate_minutes ?? '' } : { ...initial, ...(task || {}) });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  async function submit(e) {
+    e.preventDefault(); setBusy(true);
+    try { await onSave({ ...form, project_id: form.project_id || null, due_at: form.due_at || null, estimate_minutes: form.estimate_minutes || null }); onClose(); }
+    catch { /* le message est affiché par onSave */ }
+    finally { setBusy(false); }
+  }
+  return (
+    <Modal title={task?.id ? 'Modifier la tâche' : 'Nouvelle tâche'} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="field"><span>Titre</span><input required maxLength={200} autoFocus placeholder="Ex. Finaliser la présentation client" value={form.title} onChange={set('title')} /></label>
+        <label className="field"><span>Description</span><textarea rows="3" maxLength="5000" value={form.description || ''} onChange={set('description')} /></label>
+        <div className="form-grid">
+          <label className="field"><span>Projet</span><select value={form.project_id} onChange={set('project_id')}><option value="">Sans projet</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label className="field"><span>Priorité</span><select value={form.priority} onChange={set('priority')}>{Object.entries(priorities).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="field"><span>Statut</span><select value={form.status} onChange={set('status')}>{phases.map((s) => <option value={s} key={s}>{labels[s]}</option>)}</select></label>
+          <label className="field"><span>Échéance</span><input type="datetime-local" value={form.due_at} onChange={set('due_at')} /></label>
+        </div>
+        <label className="field"><span>Durée estimée (minutes)</span><input type="number" min="1" max="100000" placeholder="45" value={form.estimate_minutes} onChange={set('estimate_minutes')} /></label>
+        <div className="modal-actions"><button type="button" className="btn" onClick={onClose}>Annuler</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Enregistrement…' : task?.id ? 'Enregistrer' : 'Créer la tâche'}</button></div>
+      </form>
+    </Modal>
+  );
+}
+
+function TaskCard({ task, onEdit, onDelete, onStatus, onSubtask, onFocus }) {
+  const [expanded, setExpanded] = useState(false), [subTitle, setSubTitle] = useState('');
+  const total = task.subtasks?.length || 0, completed = task.subtasks?.filter((s) => s.is_done).length || 0;
+  return (
+    <article className={'task-card ' + (task.status === 'done' ? 'task-done' : '')} draggable onDragStart={(e) => { e.dataTransfer.setData('text/task-id', String(task.id)); e.dataTransfer.effectAllowed = 'move'; }}>
+      <div className="task-card-top">
+        <span className={'priority priority-' + task.priority}>{priorities[task.priority]}</span>
+        <div className="task-actions">
+          <button title="Lancer une session focus" aria-label="Lancer une session focus" onClick={() => onFocus(task)}><Play size={13} /></button>
+          <button title="Modifier" aria-label="Modifier" onClick={() => onEdit(task)}><Pencil size={13} /></button>
+          <button title="Supprimer" aria-label="Supprimer" onClick={() => onDelete(task)}><Trash2 size={13} /></button>
+        </div>
+      </div>
+      <h3><button onClick={() => setExpanded((v) => !v)}>{task.title}</button></h3>
+      {task.description && <p className="task-desc">{task.description}</p>}
+      <div className="task-chips">
+        {task.project && <span className="project-chip"><i style={{ background: task.project.color }} />{task.project.name}</span>}
+        {task.estimate_minutes && <span><Clock3 size={12} />{task.estimate_minutes} min</span>}
+        {task.focus_minutes > 0 && <span><Flame size={12} />{task.focus_minutes} min de focus</span>}
+      </div>
+      {total > 0 && <div className="sub-progress"><div className="meter"><i style={{ width: `${(completed / total) * 100}%` }} /></div><small>{completed}/{total} étapes</small></div>}
+      <div className="task-card-bottom">
+        <span className={'due ' + (isLate(task) ? 'late' : '')}><CalendarClock size={13} />{displayDate(task.due_at)}</span>
+        <button className="tiny-btn" onClick={() => setExpanded((v) => !v)} aria-expanded={expanded}>{expanded ? 'Masquer' : 'Détails'} <ChevronDown className={expanded ? 'turn' : ''} size={13} /></button>
+      </div>
+      {expanded && <div className="subtasks-area">
+        {task.subtasks?.map((sub) => <label className="sub-item" key={sub.id}><input type="checkbox" checked={sub.is_done} onChange={() => onSubtask('toggle', task, sub)} /><span className={sub.is_done ? 'strike' : ''}>{sub.title}</span><button onClick={() => onSubtask('delete', task, sub)} aria-label="Supprimer l’étape"><X size={12} /></button></label>)}
+        <form className="sub-add" onSubmit={(e) => { e.preventDefault(); if (subTitle.trim()) { onSubtask('add', task, { title: subTitle.trim() }); setSubTitle(''); } }}>
+          <input maxLength={200} placeholder="Ajouter une étape" value={subTitle} onChange={(e) => setSubTitle(e.target.value)} /><button className="icon-btn bordered" aria-label="Ajouter l’étape"><Plus size={15} /></button>
+        </form>
+        <div className="segmented small">{phases.map((s) => <button key={s} className={task.status === s ? 'active' : ''} onClick={() => onStatus(task, s)}>{labels[s]}</button>)}</div>
+      </div>}
+    </article>
+  );
+}
+
+function Focus({ task, onClose, onComplete }) {
+  const [mins, setMins] = useState(25), [left, setLeft] = useState(25 * 60), [running, setRunning] = useState(false), [busy, setBusy] = useState(false), [session, setSession] = useState(null), [error, setError] = useState('');
+  const deadline = useRef(null);
+  useEffect(() => { if (!running) return; const tick = () => setLeft(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000))); tick(); const t = setInterval(tick, 500); return () => clearInterval(t); }, [running]);
+  useEffect(() => {
+    if (left !== 0 || !running || !session) return;
+    setRunning(false); setBusy(true);
+    api.post(`/api/tasks/${task.id}/focus/${session}/finish`).then((r) => onComplete(task, r.data.credited_minutes)).catch((e) => setError(errorMessage(e))).finally(() => setBusy(false));
+  }, [left, running, session, task, onComplete]);
+  const start = async () => {
+    if (session) { deadline.current = Date.now() + left * 1000; setRunning(true); return; }
+    setBusy(true); setError('');
+    try { const r = await api.post(`/api/tasks/${task.id}/focus/start`); setSession(r.data.id); deadline.current = Date.now() + left * 1000; setRunning(true); }
+    catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  };
+  const time = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+  return (
+    <Modal title="Session focus" onClose={onClose}>
+      <div className="focus-center">
+        <Ring value={1 - left / (mins * 60)} size={220} stroke={12}><strong>{time}</strong><small>{task.title}</small></Ring>
+        <div className="segmented">{[15, 25, 45].map((v) => <button className={v === mins ? 'active' : ''} key={v} disabled={!!session} onClick={() => { setMins(v); setLeft(v * 60); }}>{v} min</button>)}</div>
+        <div className="focus-controls">
+          <button className="btn" disabled={!!session} onClick={() => setLeft(mins * 60)}><RotateCcw size={15} /> Réinitialiser</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => { if (running) { setLeft(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000))); setRunning(false); } else start(); }}>{running ? <Pause size={15} /> : <Play size={15} />} {running ? 'Pause' : 'Démarrer'}</button>
+        </div>
+        {error && <div className="notice error"><span>{error}</span></div>}
+        <p className="fineprint">Le serveur mesure le temps depuis le démarrage : une pause à l’écran ne suspend pas la session. Crédit plafonné à 180 minutes.</p>
+      </div>
+    </Modal>
+  );
+}
+
+function TeamModal({ workspace, onClose, onUpdated, onUpgrade }) {
+  const [name, setName] = useState(''), [email, setEmail] = useState(''), [role, setRole] = useState('member'), [members, setMembers] = useState([]), [error, setError] = useState(null), [busy, setBusy] = useState(false);
+  const refresh = () => workspace && api.get(`/api/workspaces/${workspace.id}/members`).then((r) => setMembers(r.data)).catch((e) => setError(toError(e)));
+  useEffect(() => { refresh(); }, [workspace?.id]);
+  const create = async (e) => { e.preventDefault(); setBusy(true); setError(null); try { await api.post('/api/workspaces', { name }); onUpdated(); onClose(); } catch (err) { setError(toError(err)); } finally { setBusy(false); } };
+  const invite = async (e) => { e.preventDefault(); setBusy(true); setError(null); try { await api.post(`/api/workspaces/${workspace.id}/members`, { email, role }); setEmail(''); refresh(); } catch (err) { setError(toError(err)); } finally { setBusy(false); } };
+  const canManage = ['owner', 'admin'].includes(workspace?.role);
+  return (
+    <Modal title={workspace ? `Équipe ${workspace.name}` : 'Créer un espace d’équipe'} onClose={onClose}>
+      <ProError error={error} onUpgrade={() => { onClose(); onUpgrade(); }} />
+      {!workspace ? <form onSubmit={create}>
+        <p className="muted">Partagez des tâches et des projets avec d’autres membres. Fonction du plan Pro.</p>
+        <label className="field"><span>Nom de l’équipe</span><input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Studio créatif" /></label>
+        <div className="modal-actions"><button className="btn btn-primary" disabled={busy}>Créer l’équipe</button></div>
+      </form> : <>
+        <div className="member-list">{members.map((m) => <div className="member-row" key={m.id}>
+          <span className="avatar">{m.name[0]}</span><div className="grow"><b>{m.name}</b><small>{m.email}</small></div>
+          <span className="status">{roles[m.role] || m.role}</span>
+          {canManage && m.role !== 'owner' && <button className="icon-btn" title="Retirer ce membre" aria-label={`Retirer ${m.name}`} onClick={async () => { try { await api.delete(`/api/workspaces/${workspace.id}/members/${m.id}`); refresh(); } catch (err) { setError(toError(err)); } }}><X size={14} /></button>}
+        </div>)}</div>
+        {canManage && <form onSubmit={invite}>
+          <div className="form-grid">
+            <label className="field"><span>E-mail d’un utilisateur inscrit</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="collegue@exemple.fr" /></label>
+            <label className="field"><span>Permission</span><select value={role} onChange={(e) => setRole(e.target.value)}><option value="member">Membre : modifie les tâches</option><option value="viewer">Lecteur : consulte seulement</option><option value="admin">Administrateur : gère les membres</option></select></label>
+          </div>
+          <div className="modal-actions"><button className="btn btn-primary" disabled={busy}><UserPlus size={15} /> Ajouter le membre</button></div>
+        </form>}
+      </>}
+    </Modal>
+  );
+}
+
+function AiModal({ onClose, onAdd, readonly, onUpgrade }) {
+  const [goal, setGoal] = useState(''), [context, setContext] = useState(''), [suggestions, setSuggestions] = useState([]), [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [error, setError] = useState(null);
+  const plan = async (e) => { e.preventDefault(); setBusy(true); setError(null); setSuggestions([]); try { const r = await api.post('/api/ai/plan', { goal, context, count: 5 }); setSuggestions(r.data.tasks); } catch (err) { setError(toError(err)); } finally { setBusy(false); } };
+  const add = async () => { setAdding(true); setError(null); try { for (const t of suggestions) await onAdd(t); onClose(); } catch (err) { setError(toError(err)); } finally { setAdding(false); } };
+  return (
+    <Modal title="Planifier avec l’assistant IA" onClose={onClose}>
+      <p className="muted">Décrivez un objectif : l’assistant propose des tâches que vous relisez avant de les ajouter. N’y mettez pas de données confidentielles.</p>
+      <ProError error={error} onUpgrade={() => { onClose(); onUpgrade(); }} />
+      <form onSubmit={plan}>
+        <label className="field"><span>Objectif</span><textarea required minLength={8} maxLength={1200} rows={3} placeholder="Ex. Préparer la soutenance de mon projet avant vendredi" value={goal} onChange={(e) => setGoal(e.target.value)} /></label>
+        <label className="field"><span>Contexte (facultatif)</span><textarea maxLength={1000} rows={2} placeholder="Temps disponible, contraintes" value={context} onChange={(e) => setContext(e.target.value)} /></label>
+        <div className="modal-actions"><button disabled={busy} className="btn btn-primary"><WandSparkles size={15} /> {busy ? 'Génération…' : 'Proposer des tâches'}</button></div>
+      </form>
+      {suggestions.length > 0 && <>
+        <ol className="suggestion-list">{suggestions.map((t, i) => <li key={i}><b>{t.title}</b><small>{t.description}</small><span>{priorities[t.priority]}, {t.estimate_minutes} min</span></li>)}</ol>
+        {!readonly ? <button className="btn btn-primary" disabled={adding} onClick={add}>{adding ? 'Ajout…' : `Ajouter les ${suggestions.length} tâches`}</button> : <p className="fineprint">Votre rôle de lecteur ne permet pas d’ajouter des tâches.</p>}
+      </>}
+    </Modal>
+  );
+}
+
+/* ---------- Abonnement ---------- */
+function Billing({ notify }) {
+  const [data, setData] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const load = () => api.get('/api/billing').then((r) => setData(r.data)).catch((e) => setError(errorMessage(e)));
+  useEffect(() => {
+    load();
+    // Au retour de Stripe, l'adresse ne prouve rien : on relit l'état côté serveur (mis à jour par le webhook signé).
+    const back = new URLSearchParams(window.location.search).get('checkout');
+    if (back) window.history.replaceState(null, '', '/billing');
+    if (back === 'cancel') setError('Paiement annulé. Rien n’a été facturé.');
+    if (back !== 'success') return;
+    notify('Paiement reçu par Stripe. Activation en cours…');
+    let tries = 0;
+    const t = setInterval(async () => {
+      tries++;
+      const r = await api.get('/api/billing').catch(() => null);
+      if (r) setData(r.data);
+      if (r?.data.plan === 'pro' || tries >= 10) { clearInterval(t); if (r?.data.plan === 'pro') notify('Plan Pro actif.'); }
+    }, 3000);
+    return () => clearInterval(t);
+  }, []);
+  async function go(path) {
+    setBusy(true); setError('');
+    try { const { data: d } = await api.post(path); window.location.assign(d.url); }
+    catch (e) { setError(errorMessage(e)); setBusy(false); }
+  }
+  const pro = data?.plan === 'pro';
+  return <>
+    <div className="page-header"><div><h1>Abonnement</h1><p>Le plan gratuit couvre vos tâches personnelles. Le plan Pro ajoute l’assistant IA et les espaces d’équipe.</p></div></div>
+    {error && <div className="notice error"><span>{error}</span></div>}
+    {data && <div className="plan">
+      <div>
+        <h2><CreditCard size={18} /> {pro ? 'Plan Pro' : 'Plan gratuit'} {pro && <span className="status active">{data.on_grace_period ? 'Résilié' : 'Actif'}</span>}</h2>
+        <p>{pro ? (data.ends_at ? `Accès Pro jusqu’au ${new Date(data.ends_at).toLocaleDateString('fr-FR')}.` : 'Renouvelé automatiquement chaque mois.') : 'Tâches, projets, tableau et sessions focus illimités.'}</p>
+        <div className="plan-actions">
+          {!pro && <button className="btn btn-primary" disabled={busy || !data.payments_enabled} onClick={() => go('/api/billing/checkout')}>Passer au plan Pro</button>}
+          {data.can_manage && <button className="btn" disabled={busy || !data.payments_enabled} onClick={() => go('/api/billing/portal')}><ExternalLink size={15} /> Gérer la facturation</button>}
+        </div>
+        {!data.payments_enabled && <p className="fineprint">Les paiements ne sont pas encore configurés sur ce serveur.</p>}
+      </div>
+      <div>
+        <h2>Plan Pro</h2>
+        <div className="price">{euros(data.price.amount, data.price.currency)} <small>par mois</small></div>
+        <ul className="checks">
+          <li><Check size={15} />Assistant IA qui transforme un objectif en tâches</li>
+          <li><Check size={15} />Espaces d’équipe avec rôles membre, lecteur et administrateur</li>
+          <li><Check size={15} />Paiement sécurisé par Stripe, résiliable à tout moment</li>
+        </ul>
+        <p className="fineprint">Mode test : carte 4242 4242 4242 4242, une date future et n’importe quel code.</p>
+      </div>
+    </div>}
+  </>;
+}
+
+/* ---------- Application ---------- */
+function App() {
+  const [theme, toggleTheme] = useTheme();
+  const [workspaces, setWorkspaces] = useState([]), [workspaceId, setSpace] = useState(null), [teamModal, setTeamModal] = useState(false), [aiModal, setAiModal] = useState(false);
+  const [user, setUser] = useState(undefined), [tasks, setTasks] = useState([]), [projects, setProjects] = useState([]), [stats, setStats] = useState(null), [loading, setLoading] = useState(true);
+  const [tab, setTabState] = useState(() => (window.location.pathname.startsWith('/billing') ? 'billing' : 'dashboard'));
+  const [filter, setFilter] = useState('all'), [search, setSearch] = useState(''), [editor, setEditor] = useState(null), [focus, setFocus] = useState(null);
+  const [newProject, setNewProject] = useState(false), [projectName, setProjectName] = useState(''), [projectColor, setProjectColor] = useState(colors[0]);
+  const [toast, setToast] = useState(null), [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const setTab = (t) => { setTabState(t); setSidebarOpen(false); if (window.location.pathname !== '/' && t !== 'billing') window.history.replaceState(null, '', '/'); };
+  const notify = (text, type = 'success') => { setToast({ text, type }); window.setTimeout(() => setToast(null), 3800); };
+  const fail = (e) => { notify(errorMessage(e), 'error'); if (isUpgrade(e)) setTab('billing'); };
+  const load = async () => { try { const [a, b, c] = await Promise.all([api.get('/api/tasks?limit=100'), api.get('/api/projects'), api.get('/api/stats')]); setTasks(a.data.data); setProjects(b.data); setStats(c.data); } catch (e) { fail(e); } finally { setLoading(false); } };
+
+  useEffect(() => { api.get('/api/me').then((r) => setUser(r.data.user)).catch(() => setUser(null)); }, []);
+  useEffect(() => { if (user) api.get('/api/workspaces').then((r) => setWorkspaces(r.data)).catch(fail); }, [user]);
+  useEffect(() => { setWorkspaceId(workspaceId); setFilter('all'); setTasks([]); setProjects([]); setStats(null); if (user) load(); }, [user, workspaceId]);
+
+  const chosen = workspaces.find((w) => w.id === Number(workspaceId));
+  const readonly = chosen?.role === 'viewer';
+  const reloadWorkspaces = () => api.get('/api/workspaces').then((r) => setWorkspaces(r.data)).catch(fail);
+  const visible = useMemo(() => tasks.filter((t) => {
+    if (filter === 'today' && (!t.due_at || new Date(t.due_at).toDateString() !== new Date().toDateString())) return false;
+    if (filter === 'upcoming' && (!t.due_at || new Date(t.due_at) < new Date())) return false;
+    if (filter.startsWith('project:') && String(t.project_id) !== filter.split(':')[1]) return false;
+    return `${t.title} ${t.description || ''}`.toLowerCase().includes(search.toLowerCase());
+  }), [tasks, search, filter]);
+
+  const complete = async (task, status) => { try { await api.patch('/api/tasks/' + task.id, { status }); await load(); notify(status === 'done' ? 'Tâche terminée.' : 'Statut mis à jour.'); } catch (e) { fail(e); } };
+  const save = async (data) => { try { if (editor?.id) await api.patch('/api/tasks/' + editor.id, data); else await api.post('/api/tasks', data); await load(); notify(editor?.id ? 'Tâche enregistrée.' : 'Tâche créée.'); } catch (e) { fail(e); throw e; } };
+  const remove = async (task) => { if (!window.confirm(`Supprimer « ${task.title} » ?`)) return; try { await api.delete('/api/tasks/' + task.id); await load(); notify('Tâche supprimée.'); } catch (e) { fail(e); } };
+  const subtask = async (action, task, sub) => { try { if (action === 'add') await api.post(`/api/tasks/${task.id}/subtasks`, sub); else if (action === 'toggle') await api.patch(`/api/tasks/${task.id}/subtasks/${sub.id}`, { is_done: !sub.is_done }); else await api.delete(`/api/tasks/${task.id}/subtasks/${sub.id}`); await load(); } catch (e) { fail(e); } };
+  const addProject = async (e) => { e.preventDefault(); try { await api.post('/api/projects', { name: projectName, color: projectColor }); setProjectName(''); setNewProject(false); await load(); notify('Projet créé.'); } catch (err) { fail(err); } };
+  const logout = async () => { try { await api.post('/logout'); setWorkspaceId(null); setSpace(null); setUser(null); setTasks([]); } catch (e) { fail(e); } };
+  const drop = (e, status) => { e.preventDefault(); const id = e.dataTransfer.getData('text/task-id'); const t = tasks.find((x) => String(x.id) === id); if (t && t.status !== status) complete(t, status); };
+  const onFocusDone = useCallback(async () => { await load(); notify('Session terminée, temps ajouté à la tâche.'); }, [workspaceId]);
+  const guard = (fn) => (readonly ? () => notify('Cet espace est en lecture seule.', 'error') : fn);
+
+  if (user === undefined) return <div className="loading-screen">Chargement…</div>;
+  if (!user) return <Auth theme={theme} toggle={toggleTheme} onAuth={(u) => { setUser(u); setLoading(true); }} />;
+
+  const percentage = stats?.total ? Math.round((stats.done / stats.total) * 100) : 0;
+  const next = tasks.filter((t) => t.status !== 'done').sort((a, b) => (a.status === 'progress' ? -1 : 0) - (b.status === 'progress' ? -1 : 0) || (asDate(a.due_at) || Infinity) - (asDate(b.due_at) || Infinity))[0];
+  const focusH = Math.floor((stats?.focus_minutes || 0) / 60), focusM = (stats?.focus_minutes || 0) % 60;
+  const nav = [[LayoutDashboard, 'dashboard'], [ListTodo, 'tasks'], [CalendarDays, 'today'], [ChartNoAxesCombined, 'analytics']];
+
+  const board = (
+    <div className="board">{phases.map((s) => <section className="board-column" key={s} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, s)} aria-label={labels[s]}>
+      <div className="board-head"><span className={'stage-dot stage-' + s} /><h3>{labels[s]}</h3><span className="board-count">{visible.filter((t) => t.status === s).length}</span>
+        <button className="icon-btn" disabled={readonly} aria-label={'Ajouter une tâche ' + labels[s]} onClick={() => setEditor({ status: s })}><Plus size={15} /></button></div>
+      <div className="board-tasks">
+        {visible.filter((t) => t.status === s).map((t) => <TaskCard key={t.id} task={t} onEdit={guard(setEditor)} onDelete={guard(remove)} onStatus={guard(complete)} onSubtask={guard(subtask)} onFocus={guard(setFocus)} />)}
+        {!visible.some((t) => t.status === s) && <button className="column-empty" disabled={readonly} onClick={() => setEditor({ status: s })}><Plus size={15} /> Ajouter une tâche</button>}
+      </div>
+    </section>)}</div>
+  );
+
+  return (
+    <div className="app-shell">
+      <aside className={'sidebar ' + (sidebarOpen ? 'sidebar-open' : '')} aria-label="Navigation principale">
+        <div className="brand"><span className="brand-icon"><CircleDot size={15} /></span><div>NovaTask<small>{chosen ? 'Espace d’équipe' : 'Espace personnel'}</small></div>
+          <button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Fermer le menu"><X size={18} /></button></div>
+        <div className="workspace-switch">
+          <select aria-label="Changer d’espace" value={workspaceId || ''} onChange={(e) => setSpace(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Personnel</option>{workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({roles[w.role] || w.role})</option>)}
+          </select>
+          <button className="icon-btn bordered" title="Gérer l’équipe" aria-label="Gérer l’équipe" onClick={() => setTeamModal(true)}><Users size={15} /></button>
+        </div>
+        <nav>{nav.map(([Icon, key]) => <button key={key} className={'nav-link ' + (tab === key ? 'active' : '')} onClick={() => { setTab(key); setFilter(key === 'today' ? 'today' : 'all'); }}><Icon size={16} /><span>{titles[key]}</span>{key === 'tasks' && <span className="nav-count">{stats?.total || 0}</span>}</button>)}</nav>
+        <div className="nav-caption">Plan Pro</div>
+        <nav>
+          <button className="nav-link" onClick={() => { setAiModal(true); setSidebarOpen(false); }}><WandSparkles size={16} /><span>Assistant IA</span></button>
+          <button className="nav-link" onClick={() => { setTeamModal(true); setSidebarOpen(false); }}><Users size={16} /><span>Espaces d’équipe</span></button>
+          <button className={'nav-link ' + (tab === 'billing' ? 'active' : '')} onClick={() => setTab('billing')}><CreditCard size={16} /><span>Abonnement</span></button>
+        </nav>
+        <div className="nav-caption between">Projets <button className="icon-btn" aria-label="Créer un projet" disabled={readonly} onClick={() => setNewProject(true)}><Plus size={14} /></button></div>
+        <nav>
+          {projects.map((p) => <button key={p.id} className={'nav-link ' + (filter === 'project:' + p.id ? 'active' : '')} onClick={() => { setFilter('project:' + p.id); setTab('tasks'); }}><i className="project-dot" style={{ background: p.color }} /><span>{p.name}</span><span className="nav-count">{tasks.filter((t) => t.project_id === p.id).length}</span></button>)}
+          {projects.length === 0 && <span className="empty-project">Aucun projet. Créez-en un avec le bouton +.</span>}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="mini-profile"><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><div><b>{user.name}</b><small>{user.email}</small></div></div>
+          <button className="nav-link" onClick={logout}><LogOut size={16} /> Se déconnecter</button>
+        </div>
+      </aside>
+      {sidebarOpen && <div className="mobile-overlay" onClick={() => setSidebarOpen(false)} />}
+
+      <main className="main">
+        <header className="topbar">
+          <button className="icon-btn bordered menu-trigger" onClick={() => setSidebarOpen(true)} aria-label="Ouvrir le menu"><Menu size={18} /></button>
+          <span className="breadcrumbs">{titles[tab]}</span>
+          <div className="top-right">
+            {tab !== 'billing' && <label className="searchbox top-search"><Search size={15} /><input aria-label="Rechercher une tâche" placeholder="Rechercher une tâche" value={search} onChange={(e) => setSearch(e.target.value)} /></label>}
+            <ThemeButton theme={theme} toggle={toggleTheme} />
+          </div>
+        </header>
+
+        <div className="content">
+          {tab === 'billing' ? <Billing notify={notify} /> : loading ? <div className="loading-screen inline">Chargement des tâches…</div> : <>
+            <div className="page-header">
+              <div><h1>{tab === 'dashboard' ? `Bonjour, ${user.name.split(' ')[0]}` : titles[tab]}</h1>
+                <p>{tab === 'today' ? 'Les tâches dont l’échéance tombe aujourd’hui.' : tab === 'analytics' ? 'Votre avancement et votre temps de concentration.' : new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</p></div>
+              <div><button className="btn btn-primary" disabled={readonly} onClick={() => setEditor(true)}><Plus size={15} /> Nouvelle tâche</button></div>
+            </div>
+
+            {(tab === 'dashboard' || tab === 'analytics') && <div className="focus-band">
+              <Ring value={percentage / 100}><strong>{percentage} %</strong><small>{stats?.done || 0} sur {stats?.total || 0} terminées</small></Ring>
+              <div className="focus-copy">
+                <h2>{next ? 'Prochaine tâche' : 'Tout est terminé'}</h2>
+                {next ? <><p className="next-title">{next.title}</p><p className="muted">{labels[next.status]} · {displayDate(next.due_at)}{next.estimate_minutes ? ` · ${next.estimate_minutes} min estimées` : ''}</p>
+                  <button className="btn btn-primary" disabled={readonly} onClick={() => setFocus(next)}><Play size={15} /> Lancer 25 minutes de focus</button></>
+                  : <p className="muted">Ajoutez une tâche pour lancer votre prochaine session de concentration.</p>}
+              </div>
+              <dl className="focus-stats">
+                <div><dt>En cours</dt><dd>{stats?.progress || 0}</dd></div>
+                <div><dt>En retard</dt><dd className={stats?.overdue ? 'late' : ''}>{stats?.overdue || 0}</dd></div>
+                <div><dt>Terminées en 7 jours</dt><dd>{stats?.completed_week || 0}</dd></div>
+                <div><dt>Temps de focus</dt><dd>{focusH} h {String(focusM).padStart(2, '0')}</dd></div>
+              </dl>
+            </div>}
+
+            {tab !== 'analytics' && <>
+              <div className="section-title">
+                <div><h2>{tab === 'today' ? 'Tâches du jour' : filter.startsWith('project:') ? `Projet ${projects.find((p) => 'project:' + p.id === filter)?.name || ''}` : 'Tableau'}</h2><p>Glissez une tâche d’une colonne à l’autre pour changer son statut.</p></div>
+                <select className="compact" aria-label="Filtrer les tâches" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">Toutes les tâches</option><option value="today">Aujourd’hui</option><option value="upcoming">À venir</option>{projects.map((p) => <option value={'project:' + p.id} key={p.id}>{p.name}</option>)}</select>
+              </div>
+              {board}
+            </>}
+          </>}
+        </div>
+      </main>
+
+      {teamModal && <TeamModal workspace={chosen} onClose={() => setTeamModal(false)} onUpdated={reloadWorkspaces} onUpgrade={() => setTab('billing')} />}
+      {aiModal && <AiModal readonly={readonly} onUpgrade={() => setTab('billing')} onClose={() => setAiModal(false)} onAdd={async (t) => { await api.post('/api/tasks', t); await load(); notify('Plan ajouté.'); }} />}
+      {editor && <TaskEditor task={editor === true ? null : editor} projects={projects} onClose={() => setEditor(null)} onSave={save} />}
+      {focus && <Focus task={focus} onClose={() => setFocus(null)} onComplete={onFocusDone} />}
+      {newProject && <Modal title="Nouveau projet" onClose={() => setNewProject(false)}>
+        <form onSubmit={addProject}>
+          <label className="field"><span>Nom du projet</span><input required maxLength={100} autoFocus placeholder="Ex. Mémoire de fin d’études" value={projectName} onChange={(e) => setProjectName(e.target.value)} /></label>
+          <div className="field"><span>Couleur</span><div className="color-options">{colors.map((c) => <button type="button" key={c} aria-label={'Couleur ' + c} aria-pressed={projectColor === c} className={projectColor === c ? 'selected' : ''} style={{ background: c }} onClick={() => setProjectColor(c)}>{projectColor === c && <Check size={15} />}</button>)}</div></div>
+          <div className="modal-actions"><button className="btn" type="button" onClick={() => setNewProject(false)}>Annuler</button><button type="submit" className="btn btn-primary">Créer le projet</button></div>
+        </form>
+      </Modal>}
+      {toast && <div className={'toast ' + toast.type} role="status">{toast.text}</div>}
+    </div>
+  );
 }
 export default App;

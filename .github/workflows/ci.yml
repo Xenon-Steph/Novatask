@@ -57,6 +57,16 @@ jobs:
       - run: cp .env.example .env && php artisan key:generate
       - run: php artisan test
 
+  docker:
+    name: Image Docker de production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Construire l'image (sans la publier)
+        run: docker build --pull -t app-backend:ci backend
+      - name: Vérifier PHP et Laravel dans l'image
+        run: docker run --rm --entrypoint php app-backend:ci /var/www/html/artisan --version
+
   frontend:
     name: Frontend React
     runs-on: ubuntu-latest
