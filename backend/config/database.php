@@ -97,6 +97,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // Supabase impose SSL : DB_SSLMODE=require en production.
         ],
 
         'sqlsrv' => [

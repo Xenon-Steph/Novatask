@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Cashier\Events\WebhookHandled;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -37,6 +38,10 @@ class AppServiceProvider extends ServiceProvider
         // Journal des connexions.
         Event::listen(Login::class, fn (Login $e) => ActivityLog::record('auth.login', $e->user->getAuthIdentifier()));
         Event::listen(Logout::class, fn (Logout $e) => ActivityLog::record('auth.logout', $e->user?->getAuthIdentifier()));
+        // Journal des webhooks Stripe (déjà vérifiés par leur signature).
+        Event::listen(WebhookHandled::class, fn (WebhookHandled $e) => ActivityLog::record('stripe.'.mb_substr((string) ($e->payload['type'] ?? 'unknown'), 0, 60), null, [
+            'event_id' => $e->payload['id'] ?? null,
+        ]));
         Event::listen(Failed::class, fn (Failed $e) => ActivityLog::record('auth.failed', $e->user?->getAuthIdentifier(), [
             'email' => mb_substr((string) ($e->credentials['email'] ?? ''), 0, 120),
         ]));

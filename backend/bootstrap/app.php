@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Plafond global de requêtes (limiteur "api" défini dans AppServiceProvider).
         $middleware->throttleApi();
         $middleware->append(SecurityHeaders::class);
+        $middleware->alias(['subscribed' => \App\Http\Middleware\EnsureSubscribed::class]);
+        // Les webhooks Stripe sont authentifiés par leur signature, pas par un jeton CSRF.
+        $middleware->validateCsrfTokens(except: ['stripe/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

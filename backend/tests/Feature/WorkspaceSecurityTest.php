@@ -33,6 +33,7 @@ class WorkspaceSecurityTest extends TestCase {
  }
  public function test_ai_requires_server_configuration(): void {
   config()->set('services.novatask_ai.key',null);config()->set('services.novatask_ai.model',null);
-  $this->actingAs(User::factory()->create())->postJson('/api/ai/plan',['goal'=>'Préparer un examen de mathématiques'])->assertStatus(503)->assertJson(['configured'=>false]);
+  $u=User::factory()->create();$u->subscriptions()->create(['type'=>'default','stripe_id'=>'sub_test_ai','stripe_status'=>'active','stripe_price'=>'price_test','quantity'=>1]);
+  $this->actingAs($u)->postJson('/api/ai/plan',['goal'=>'Préparer un examen de mathématiques'])->assertStatus(503)->assertJson(['configured'=>false]);
  }
 }
