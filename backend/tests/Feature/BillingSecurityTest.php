@@ -51,7 +51,8 @@ class BillingSecurityTest extends TestCase
 
     public function test_unsigned_stripe_webhook_is_rejected(): void
     {
-        config()->set('cashier.webhook.secret', 'whsec_test_secret');
+        // Valeur factice, pas un vrai secret.
+        config()->set('cashier.webhook.secret', 'fake-signing-value'); // gitleaks:allow
         $this->postJson('/stripe/webhook', ['type' => 'customer.subscription.created', 'data' => ['object' => []]])->assertForbidden();
         $this->postJson('/stripe/webhook', ['type' => 'customer.subscription.created'], ['Stripe-Signature' => 't=1,v1=fausse'])->assertForbidden();
     }
