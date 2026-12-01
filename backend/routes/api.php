@@ -21,3 +21,4 @@ Route::middleware('auth:sanctum')->group(function () {
  Route::delete('/tasks/{task}/subtasks/{subtask}',[TaskController::class,'deleteSubtask']);
  Route::apiResource('tasks',TaskController::class)->except(['show']);
 });
+ 

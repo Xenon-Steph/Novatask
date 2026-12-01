@@ -66,6 +66,11 @@ jobs:
         run: docker build --pull -t app-backend:ci backend
       - name: Vérifier PHP et Laravel dans l'image
         run: docker run --rm --entrypoint php app-backend:ci /var/www/html/artisan --version
+      - name: Lancer les caches de production comme au démarrage sur Render
+        run: |
+          docker run --rm --entrypoint sh -e APP_ENV=production app-backend:ci -c '
+            export APP_KEY="base64:$(php -r "echo base64_encode(random_bytes(32));")"
+            cd /var/www/html && php artisan optimize && php artisan route:list --path=api | tail -n 3'
 
   frontend:
     name: Frontend React
