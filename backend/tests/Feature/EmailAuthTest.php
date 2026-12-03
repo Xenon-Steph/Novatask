@@ -18,7 +18,7 @@ class EmailAuthTest extends TestCase
     public function test_registration_sends_a_verification_email(): void
     {
         Notification::fake();
-        $this->postJson('/register', ['name' => 'Awa', 'email' => 'awa@example.test', 'password' => 'MotDePasse123', 'password_confirmation' => 'MotDePasse123'])
+        $this->postJson('/register', ['name' => 'Awa', 'email' => 'awa@example.test', 'password' => 'MotDePasse123', 'password_confirmation' => 'MotDePasse123']) // gitleaks:allow
             ->assertCreated()->assertJsonPath('user.email_verified', false);
         Notification::assertSentTo(User::where('email', 'awa@example.test')->first(), VerifyEmail::class);
     }
@@ -65,15 +65,15 @@ class EmailAuthTest extends TestCase
         $token = null;
         Notification::assertSentTo($user, ResetPassword::class, function ($n) use (&$token) { $token = $n->token; return true; });
 
-        $body = ['token' => $token, 'email' => $user->email, 'password' => 'NouveauMotDePasse1', 'password_confirmation' => 'NouveauMotDePasse1'];
+        $body = ['token' => $token, 'email' => $user->email, 'password' => 'NouveauMotDePasse1', 'password_confirmation' => 'NouveauMotDePasse1']; // gitleaks:allow
         $this->postJson('/api/reset-password', $body)->assertOk();
-        $this->assertTrue(Hash::check('NouveauMotDePasse1', $user->fresh()->password));
+        $this->assertTrue(Hash::check('NouveauMotDePasse1', $user->fresh()->password)); // gitleaks:allow
         $this->postJson('/api/reset-password', $body)->assertUnprocessable();
     }
 
     public function test_reset_with_a_fake_token_fails(): void
     {
         $user = User::factory()->create();
-        $this->postJson('/api/reset-password', ['token' => 'faux', 'email' => $user->email, 'password' => 'NouveauMotDePasse1', 'password_confirmation' => 'NouveauMotDePasse1'])->assertUnprocessable();
+        $this->postJson('/api/reset-password', ['token' => 'faux', 'email' => $user->email, 'password' => 'NouveauMotDePasse1', 'password_confirmation' => 'NouveauMotDePasse1'])->assertUnprocessable(); // gitleaks:allow
     }
 }
