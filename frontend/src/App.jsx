@@ -54,23 +54,15 @@ function Ring({ value, size = 168, stroke = 10, children }) {
   );
 }
 
-/* ---------- Connexion / inscription ---------- */
-function Auth({ onAuth, theme, toggle }) {
-  const [tab, setTab] = useState('login'), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [form, setForm] = useState({ name: '', email: '', password: '', password_confirmation: '' });
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
-  async function submit(e) {
-    e.preventDefault(); setBusy(true); setError('');
-    try { await api.get('/sanctum/csrf-cookie'); const { data } = await api.post('/' + tab, form); onAuth(data.user); }
-    catch (err) { setError(errorMessage(err)); }
-    finally { setBusy(false); }
-  }
-  const login = tab === 'login';
+/* ---------- Connexion / inscription / mot de passe oublié ---------- */
+const emptyForm = { name: '', email: '', password: '', password_confirmation: '' };
+
+function AuthShell({ theme, toggle, children }) {
   return (
     <div className="login-scene">
       <div className="theme-corner"><ThemeButton theme={theme} toggle={toggle} /></div>
       <section className="login-story">
-        <div className="brand-login"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</div>
+        <a className="brand-login" href="/" aria-label="NovaTask, accueil"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</a>
         <div className="story-content">
           <h1>Une tâche à la fois, jusqu’au bout.</h1>
           <p>Organisez vos tâches en tableau, lancez une session de concentration de 25 minutes et suivez le temps réellement passé sur chaque tâche.</p>
@@ -80,24 +72,110 @@ function Auth({ onAuth, theme, toggle }) {
       </section>
       <section className="login-panel">
         <div className="login-panel-inner">
-          <div className="mobile-brand"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</div>
-          <div className="segmented" role="tablist">
-            <button role="tab" aria-selected={login} className={login ? 'active' : ''} onClick={() => { setTab('login'); setError(''); }}>Connexion</button>
-            <button role="tab" aria-selected={!login} className={!login ? 'active' : ''} onClick={() => { setTab('register'); setError(''); }}>Inscription</button>
-          </div>
-          <h2>{login ? 'Se connecter' : 'Créer un compte'}</h2>
-          <p>{login ? 'Retrouvez vos tâches là où vous les avez laissées.' : 'Gratuit, sans carte bancaire.'}</p>
-          {error && <div className="login-error" role="alert">{error}</div>}
-          <form onSubmit={submit}>
-            {!login && <label className="field"><span>Nom complet</span><div className="input-icon"><UserRound size={16} /><input required maxLength={100} value={form.name} onChange={set('name')} autoComplete="name" /></div></label>}
-            <label className="field"><span>Adresse e-mail</span><div className="input-icon"><Mail size={16} /><input type="email" required autoComplete="email" placeholder="vous@exemple.com" value={form.email} onChange={set('email')} /></div></label>
-            <label className="field"><span>Mot de passe{!login && ' (10 caractères, une majuscule, un chiffre)'}</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={login ? 1 : 10} autoComplete={login ? 'current-password' : 'new-password'} value={form.password} onChange={set('password')} /></div></label>
-            {!login && <label className="field"><span>Confirmer le mot de passe</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={10} autoComplete="new-password" value={form.password_confirmation} onChange={set('password_confirmation')} /></div></label>}
-            <button className="btn btn-primary login-submit" disabled={busy} type="submit">{busy ? 'Un instant…' : login ? 'Se connecter' : 'Créer mon compte'}</button>
-          </form>
+          <a className="mobile-brand" href="/" aria-label="NovaTask, accueil"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</a>
+          {children}
         </div>
       </section>
     </div>
+  );
+}
+
+function Auth({ onAuth, theme, toggle, notice }) {
+  const [tab, setTab] = useState('login'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [info, setInfo] = useState(notice || '');
+  const [form, setForm] = useState(emptyForm);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  // Changer d'onglet repart d'un formulaire vide : aucun mot de passe ni message ne reste affiché.
+  const switchTo = (t) => { setTab(t); setForm(emptyForm); setError(''); setInfo(''); };
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setError(''); setInfo('');
+    try {
+      await api.get('/sanctum/csrf-cookie');
+      if (tab === 'forgot') {
+        const { data } = await api.post('/api/forgot-password', { email: form.email });
+        setInfo(data.message);
+      } else {
+        const body = tab === 'login' ? { email: form.email, password: form.password } : form;
+        const { data } = await api.post('/' + tab, body);
+        setForm(emptyForm);
+        onAuth(data.user);
+      }
+    } catch (err) { setError(errorMessage(err)); setForm((f) => ({ ...f, password: '', password_confirmation: '' })); }
+    finally { setBusy(false); }
+  }
+  const login = tab === 'login', forgot = tab === 'forgot';
+  return (
+    <AuthShell theme={theme} toggle={toggle}>
+      {!forgot && <div className="segmented" role="tablist">
+        <button role="tab" aria-selected={login} className={login ? 'active' : ''} onClick={() => switchTo('login')}>Connexion</button>
+        <button role="tab" aria-selected={tab === 'register'} className={tab === 'register' ? 'active' : ''} onClick={() => switchTo('register')}>Inscription</button>
+      </div>}
+      <h2>{forgot ? 'Mot de passe oublié' : login ? 'Se connecter' : 'Créer un compte'}</h2>
+      <p>{forgot ? 'Indiquez votre adresse : nous vous envoyons un lien pour choisir un nouveau mot de passe.' : login ? 'Retrouvez vos tâches là où vous les avez laissées.' : 'Gratuit, sans carte bancaire. Un e-mail de confirmation vous sera envoyé.'}</p>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      {info && <div className="notice success" role="status"><span>{info}</span></div>}
+      <form onSubmit={submit} key={tab}>
+        {tab === 'register' && <label className="field"><span>Nom complet</span><div className="input-icon"><UserRound size={16} /><input required maxLength={100} value={form.name} onChange={set('name')} autoComplete="name" /></div></label>}
+        <label className="field"><span>Adresse e-mail</span><div className="input-icon"><Mail size={16} /><input type="email" required autoComplete="email" placeholder="vous@exemple.com" value={form.email} onChange={set('email')} /></div></label>
+        {!forgot && <label className="field"><span>Mot de passe{tab === 'register' && ' (10 caractères, une majuscule, un chiffre)'}</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={login ? 1 : 10} autoComplete={login ? 'current-password' : 'new-password'} value={form.password} onChange={set('password')} /></div></label>}
+        {tab === 'register' && <label className="field"><span>Confirmer le mot de passe</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={10} autoComplete="new-password" value={form.password_confirmation} onChange={set('password_confirmation')} /></div></label>}
+        <button className="btn btn-primary login-submit" disabled={busy} type="submit">{busy ? 'Un instant…' : forgot ? 'Envoyer le lien' : login ? 'Se connecter' : 'Créer mon compte'}</button>
+      </form>
+      <div className="login-help">
+        {login && <button type="button" className="link-btn" onClick={() => switchTo('forgot')}>Mot de passe oublié ?</button>}
+        {forgot && <button type="button" className="link-btn" onClick={() => switchTo('login')}>Retour à la connexion</button>}
+      </div>
+    </AuthShell>
+  );
+}
+
+/* Page ouverte depuis le lien reçu par e-mail : /reset-password?token=…&email=… */
+function ResetPassword({ theme, toggle, onDone }) {
+  const params = new URLSearchParams(window.location.search);
+  const [form, setForm] = useState({ password: '', password_confirmation: '' }), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const token = params.get('token') || '', email = params.get('email') || '';
+  async function submit(e) {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      await api.get('/sanctum/csrf-cookie');
+      const { data } = await api.post('/api/reset-password', { token, email, ...form });
+      window.history.replaceState(null, '', '/');
+      onDone(data.message);
+    } catch (err) { setError(errorMessage(err)); }
+    finally { setBusy(false); }
+  }
+  return (
+    <AuthShell theme={theme} toggle={toggle}>
+      <h2>Nouveau mot de passe</h2>
+      <p>Pour le compte <b>{email || 'inconnu'}</b>. Le lien reçu par e-mail est valable 60 minutes et ne sert qu’une fois.</p>
+      {(!token || !email) && <div className="login-error" role="alert">Lien incomplet. Redemandez un e-mail depuis « Mot de passe oublié ».</div>}
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <form onSubmit={submit}>
+        <label className="field"><span>Nouveau mot de passe (10 caractères, une majuscule, un chiffre)</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={10} autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div></label>
+        <label className="field"><span>Confirmer le mot de passe</span><div className="input-icon"><LockKeyhole size={16} /><input type="password" required minLength={10} autoComplete="new-password" value={form.password_confirmation} onChange={(e) => setForm({ ...form, password_confirmation: e.target.value })} /></div></label>
+        <button className="btn btn-primary login-submit" disabled={busy || !token || !email} type="submit">{busy ? 'Un instant…' : 'Enregistrer le mot de passe'}</button>
+      </form>
+      <div className="login-help"><a className="link-btn" href="/">Retour à la connexion</a></div>
+    </AuthShell>
+  );
+}
+
+/* Compte créé mais adresse pas encore confirmée : seul cet écran est accessible. */
+function VerifyNotice({ user, theme, toggle, onRefresh, onLogout }) {
+  const [busy, setBusy] = useState(false), [info, setInfo] = useState(''), [error, setError] = useState('');
+  const resend = async () => { setBusy(true); setError(''); try { const { data } = await api.post('/api/email/verification-notification'); setInfo(data.message); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); } };
+  const check = async () => { setBusy(true); setError(''); const ok = await onRefresh(); if (!ok) setError('Adresse pas encore confirmée. Cliquez sur le lien reçu par e-mail.'); setBusy(false); };
+  return (
+    <AuthShell theme={theme} toggle={toggle}>
+      <h2>Confirmez votre adresse e-mail</h2>
+      <p>Nous avons envoyé un lien à <b>{user.email}</b>. Cliquez dessus pour activer votre compte : il est valable 60 minutes. Pensez à regarder dans les indésirables.</p>
+      {info && <div className="notice success" role="status"><span>{info}</span></div>}
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <div className="stack-actions">
+        <button className="btn btn-primary login-submit" disabled={busy} onClick={check}>J’ai confirmé mon adresse</button>
+        <button className="btn login-submit" disabled={busy} onClick={resend}>Renvoyer l’e-mail</button>
+      </div>
+      <div className="login-help"><button type="button" className="link-btn" onClick={onLogout}>Se déconnecter</button></div>
+    </AuthShell>
   );
 }
 
@@ -332,15 +410,28 @@ function App() {
   const [filter, setFilter] = useState('all'), [search, setSearch] = useState(''), [editor, setEditor] = useState(null), [focus, setFocus] = useState(null);
   const [newProject, setNewProject] = useState(false), [projectName, setProjectName] = useState(''), [projectColor, setProjectColor] = useState(colors[0]);
   const [toast, setToast] = useState(null), [sidebarOpen, setSidebarOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState('');
+  const [resetting, setResetting] = useState(() => window.location.pathname.startsWith('/reset-password'));
+  const verified = !!user?.email_verified;
 
   const setTab = (t) => { setTabState(t); setSidebarOpen(false); if (window.location.pathname !== '/' && t !== 'billing') window.history.replaceState(null, '', '/'); };
   const notify = (text, type = 'success') => { setToast({ text, type }); window.setTimeout(() => setToast(null), 3800); };
   const fail = (e) => { notify(errorMessage(e), 'error'); if (isUpgrade(e)) setTab('billing'); };
   const load = async () => { try { const [a, b, c] = await Promise.all([api.get('/api/tasks?limit=100'), api.get('/api/projects'), api.get('/api/stats')]); setTasks(a.data.data); setProjects(b.data); setStats(c.data); } catch (e) { fail(e); } finally { setLoading(false); } };
 
-  useEffect(() => { api.get('/api/me').then((r) => setUser(r.data.user)).catch(() => setUser(null)); }, []);
-  useEffect(() => { if (user) api.get('/api/workspaces').then((r) => setWorkspaces(r.data)).catch(fail); }, [user]);
-  useEffect(() => { setWorkspaceId(workspaceId); setFilter('all'); setTasks([]); setProjects([]); setStats(null); if (user) load(); }, [user, workspaceId]);
+  useEffect(() => {
+    api.get('/api/me').then((r) => setUser(r.data.user)).catch(() => setUser(null));
+    // Retour du lien de vérification reçu par e-mail.
+    const v = new URLSearchParams(window.location.search).get('verified');
+    if (v) {
+      window.history.replaceState(null, '', '/');
+      const msg = v === '1' ? 'Adresse e-mail confirmée. Bienvenue sur NovaTask !' : 'Ce lien de confirmation est invalide ou a expiré. Connectez-vous pour en recevoir un nouveau.';
+      setAuthNotice(msg); notify(msg, v === '1' ? 'success' : 'error');
+    }
+  }, []);
+  const refreshUser = async () => { try { const r = await api.get('/api/me'); setUser(r.data.user); return !!r.data.user.email_verified; } catch { setUser(null); return false; } };
+  useEffect(() => { if (verified) api.get('/api/workspaces').then((r) => setWorkspaces(r.data)).catch(fail); }, [verified]);
+  useEffect(() => { setWorkspaceId(workspaceId); setFilter('all'); setTasks([]); setProjects([]); setStats(null); if (verified) load(); }, [verified, workspaceId]);
 
   const chosen = workspaces.find((w) => w.id === Number(workspaceId));
   const readonly = chosen?.role === 'viewer';
@@ -363,7 +454,9 @@ function App() {
   const guard = (fn) => (readonly ? () => notify('Cet espace est en lecture seule.', 'error') : fn);
 
   if (user === undefined) return <div className="loading-screen">Chargement…</div>;
-  if (!user) return <Auth theme={theme} toggle={toggleTheme} onAuth={(u) => { setUser(u); setLoading(true); }} />;
+  if (resetting && !user) return <ResetPassword theme={theme} toggle={toggleTheme} onDone={(msg) => { setAuthNotice(msg); setResetting(false); }} />;
+  if (!user) return <Auth theme={theme} toggle={toggleTheme} notice={authNotice} onAuth={(u) => { setUser(u); setLoading(true); }} />;
+  if (!verified) return <VerifyNotice user={user} theme={theme} toggle={toggleTheme} onRefresh={refreshUser} onLogout={logout} />;
 
   const percentage = stats?.total ? Math.round((stats.done / stats.total) * 100) : 0;
   const next = tasks.filter((t) => t.status !== 'done').sort((a, b) => (a.status === 'progress' ? -1 : 0) - (b.status === 'progress' ? -1 : 0) || (asDate(a.due_at) || Infinity) - (asDate(b.due_at) || Infinity))[0];

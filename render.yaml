@@ -35,7 +35,14 @@ services:
       - { key: FRONTEND_URL, sync: false }
       - { key: CACHE_STORE, value: database }
       - { key: QUEUE_CONNECTION, value: sync }
-      - { key: MAIL_MAILER, value: log }
+      # E-mails (vérification d'adresse, mot de passe oublié) via un serveur SMTP, par ex. Brevo
+      - { key: MAIL_MAILER, value: smtp }
+      - { key: MAIL_HOST, sync: false }
+      - { key: MAIL_PORT, value: "587" }
+      - { key: MAIL_USERNAME, sync: false }
+      - { key: MAIL_PASSWORD, sync: false }
+      - { key: MAIL_FROM_ADDRESS, sync: false }
+      - { key: MAIL_FROM_NAME, value: NovaTask }
       # Stripe en mode test
       - { key: STRIPE_KEY, sync: false }
       - { key: STRIPE_SECRET, sync: false }
