@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage, setWorkspaceId } from './api';
+import Logo from './Logo';
 import {
   LayoutDashboard, ListTodo, CalendarDays, ChartNoAxesCombined, Plus, Search, ChevronDown, LogOut, Check, Clock3, Trash2,
   Flame, Play, Pause, RotateCcw, X, Pencil, Sun, Moon, Menu, CalendarClock, LockKeyhole, Mail, UserRound, Users, WandSparkles,
-  UserPlus, CreditCard, ExternalLink, CircleDot,
+  UserPlus, CreditCard, ExternalLink,
 } from 'lucide-react';
 
 const colors = ['#7C5CFC', '#0EA5B7', '#E8A317', '#E5487D', '#22A06B'];
@@ -62,7 +63,7 @@ function AuthShell({ theme, toggle, children }) {
     <div className="login-scene">
       <div className="theme-corner"><ThemeButton theme={theme} toggle={toggle} /></div>
       <section className="login-story">
-        <a className="brand-login" href="/" aria-label="NovaTask, accueil"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</a>
+        <a className="brand-login" href="/" aria-label="NovaTask, accueil"><Logo size={28} />NovaTask</a>
         <div className="story-content">
           <h1>Une tâche à la fois, jusqu’au bout.</h1>
           <p>Organisez vos tâches en tableau, lancez une session de concentration de 25 minutes et suivez le temps réellement passé sur chaque tâche.</p>
@@ -72,7 +73,7 @@ function AuthShell({ theme, toggle, children }) {
       </section>
       <section className="login-panel">
         <div className="login-panel-inner">
-          <a className="mobile-brand" href="/" aria-label="NovaTask, accueil"><span className="brand-icon"><CircleDot size={15} /></span>NovaTask</a>
+          <a className="mobile-brand" href="/" aria-label="NovaTask, accueil"><Logo size={28} />NovaTask</a>
           {children}
         </div>
       </section>
@@ -477,7 +478,7 @@ function App() {
   return (
     <div className="app-shell">
       <aside className={'sidebar ' + (sidebarOpen ? 'sidebar-open' : '')} aria-label="Navigation principale">
-        <div className="brand"><span className="brand-icon"><CircleDot size={15} /></span><div>NovaTask<small>{chosen ? 'Espace d’équipe' : 'Espace personnel'}</small></div>
+        <div className="brand"><a className="brand-home" href="/" aria-label="NovaTask, retour à l’accueil"><Logo size={28} /><div>NovaTask<small>{chosen ? 'Espace d’équipe' : 'Espace personnel'}</small></div></a>
           <button className="icon-btn mobile-close" onClick={() => setSidebarOpen(false)} aria-label="Fermer le menu"><X size={18} /></button></div>
         <div className="workspace-switch">
           <select aria-label="Changer d’espace" value={workspaceId || ''} onChange={(e) => setSpace(e.target.value ? Number(e.target.value) : null)}>
