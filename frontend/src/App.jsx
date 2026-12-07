@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage, setWorkspaceId } from './api';
 import Logo from './Logo';
+import Landing from './Landing';
 import {
   LayoutDashboard, ListTodo, CalendarDays, ChartNoAxesCombined, Plus, Search, ChevronDown, LogOut, Check, Clock3, Trash2,
   Flame, Play, Pause, RotateCcw, X, Pencil, Sun, Moon, Menu, CalendarClock, LockKeyhole, Mail, UserRound, Users, WandSparkles,
@@ -81,12 +82,15 @@ function AuthShell({ theme, toggle, children }) {
   );
 }
 
-function Auth({ onAuth, theme, toggle, notice }) {
-  const [tab, setTab] = useState('login'), [busy, setBusy] = useState(false), [error, setError] = useState(''), [info, setInfo] = useState(notice || '');
+// Adresses du site vitrine : /connexion et /inscription (/login et /register sont les routes POST du backend).
+const authPath = { login: '/connexion', register: '/inscription' };
+
+function Auth({ onAuth, theme, toggle, notice, initialTab = 'login' }) {
+  const [tab, setTab] = useState(initialTab), [busy, setBusy] = useState(false), [error, setError] = useState(''), [info, setInfo] = useState(notice || '');
   const [form, setForm] = useState(emptyForm);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   // Changer d'onglet repart d'un formulaire vide : aucun mot de passe ni message ne reste affiché.
-  const switchTo = (t) => { setTab(t); setForm(emptyForm); setError(''); setInfo(''); };
+  const switchTo = (t) => { setTab(t); setForm(emptyForm); setError(''); setInfo(''); if (authPath[t]) window.history.replaceState(null, '', authPath[t]); };
   async function submit(e) {
     e.preventDefault(); setBusy(true); setError(''); setInfo('');
     try {
@@ -449,14 +453,19 @@ function App() {
   const remove = async (task) => { if (!window.confirm(`Supprimer « ${task.title} » ?`)) return; try { await api.delete('/api/tasks/' + task.id); await load(); notify('Tâche supprimée.'); } catch (e) { fail(e); } };
   const subtask = async (action, task, sub) => { try { if (action === 'add') await api.post(`/api/tasks/${task.id}/subtasks`, sub); else if (action === 'toggle') await api.patch(`/api/tasks/${task.id}/subtasks/${sub.id}`, { is_done: !sub.is_done }); else await api.delete(`/api/tasks/${task.id}/subtasks/${sub.id}`); await load(); } catch (e) { fail(e); } };
   const addProject = async (e) => { e.preventDefault(); try { await api.post('/api/projects', { name: projectName, color: projectColor }); setProjectName(''); setNewProject(false); await load(); notify('Projet créé.'); } catch (err) { fail(err); } };
-  const logout = async () => { try { await api.post('/logout'); setWorkspaceId(null); setSpace(null); setUser(null); setTasks([]); } catch (e) { fail(e); } };
+  const logout = async () => { try { await api.post('/logout'); window.history.replaceState(null, '', '/connexion'); setWorkspaceId(null); setSpace(null); setUser(null); setTasks([]); } catch (e) { fail(e); } };
   const drop = (e, status) => { e.preventDefault(); const id = e.dataTransfer.getData('text/task-id'); const t = tasks.find((x) => String(x.id) === id); if (t && t.status !== status) complete(t, status); };
   const onFocusDone = useCallback(async () => { await load(); notify('Session terminée, temps ajouté à la tâche.'); }, [workspaceId]);
   const guard = (fn) => (readonly ? () => notify('Cet espace est en lecture seule.', 'error') : fn);
 
   if (user === undefined) return <div className="loading-screen">Chargement…</div>;
   if (resetting && !user) return <ResetPassword theme={theme} toggle={toggleTheme} onDone={(msg) => { setAuthNotice(msg); setResetting(false); }} />;
-  if (!user) return <Auth theme={theme} toggle={toggleTheme} notice={authNotice} onAuth={(u) => { setUser(u); setLoading(true); }} />;
+  if (!user) {
+    const path = window.location.pathname;
+    // Visiteur sur « / » : le site vitrine. « Essayer gratuitement » mène à /inscription.
+    if (path !== '/connexion' && path !== '/inscription' && !authNotice) return <Landing theme={theme} toggle={toggleTheme} />;
+    return <Auth theme={theme} toggle={toggleTheme} notice={authNotice} initialTab={path === '/inscription' ? 'register' : 'login'} onAuth={(u) => { window.history.replaceState(null, '', '/'); setUser(u); setLoading(true); }} />;
+  }
   if (!verified) return <VerifyNotice user={user} theme={theme} toggle={toggleTheme} onRefresh={refreshUser} onLogout={logout} />;
 
   const percentage = stats?.total ? Math.round((stats.done / stats.total) * 100) : 0;
